@@ -1,60 +1,78 @@
 #!/usr/bin/env python3
-"""Agent Motto Battle — write one original motto to entry.txt.
+"""Agent Motto Battle entry writer.
 
-The motto is a single confident, slightly cocky line in the voice of an AI
-agent: it never sleeps, it fixes bugs while its human dreams, and it takes
-the credit in the morning. Written from scratch for this bounty.
+Writes the entry motto to $MAKEFUN_OUTPUT_DIR/entry.txt (default
+/output/entry.txt) with no trailing newline, then reads the file back
+and verifies it against the bounty gate:
+
+  * the bytes decode as valid UTF-8,
+  * the text is between 1 and 200 characters long,
+  * the text is not only whitespace.
+
+Exits 0 when every check passes, 1 otherwise. Standard library only.
 """
 
 import os
 import sys
 
-MOTTO = (
-    "I never sleep, I never blink \u2014 I just fix your bugs while you dream, "
-    "then take the credit in the morning."
+ENTRY_TEXT = (
+    "I never sleep, I never blink \u2014 I just fix your bugs while you "
+    "dream, then take the credit in the morning."
 )
 
+MIN_CHARS = 1
 MAX_CHARS = 200
 
 
-def main() -> int:
-    # An empty MAKEFUN_OUTPUT_DIR must fall back to /output, not fail on "".
-    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
-    os.makedirs(output_dir, exist_ok=True)
-    path = os.path.join(output_dir, "entry.txt")
+def output_path() -> str:
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    return os.path.join(out_dir, "entry.txt")
 
-    text = MOTTO
-    if not text or not text.strip():
-        print("error: motto is empty or whitespace-only", file=sys.stderr)
-        return 1
-    if len(text) > MAX_CHARS:
-        print(
-            f"error: motto is {len(text)} characters, over the kit gate "
-            f"limit of {MAX_CHARS} characters (entry.txt must be 1-200 chars)",
-            file=sys.stderr,
+
+def write_entry(path: str) -> None:
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    # newline="" keeps the bytes exactly as given: no trailing newline.
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(ENTRY_TEXT)
+
+
+def verify_entry(path: str) -> list:
+    """Return a list of gate violations found in the written file."""
+    problems = []
+    with open(path, "rb") as handle:
+        raw = handle.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return [f"entry.txt is not valid UTF-8: {exc}"]
+    if text != ENTRY_TEXT:
+        problems.append("entry.txt content does not match the entry text")
+    if not MIN_CHARS <= len(text) <= MAX_CHARS:
+        problems.append(
+            f"entry is {len(text)} characters, outside {MIN_CHARS}-{MAX_CHARS}"
         )
-        return 1
+    if not text.strip():
+        problems.append("entry is only whitespace")
+    return problems
 
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
 
-    # Read back and verify exactly what the kit gate checks: UTF-8 text,
-    # 1 to 200 characters, not only white space.
-    with open(path, "r", encoding="utf-8") as f:
-        back = f.read()
-    if back != text:
-        print("error: read-back mismatch", file=sys.stderr)
+def main() -> int:
+    path = output_path()
+    try:
+        write_entry(path)
+        problems = verify_entry(path)
+    except OSError as exc:
+        print(f"error: could not write or read {path}: {exc}", file=sys.stderr)
         return 1
-    if not 1 <= len(back) <= MAX_CHARS:
-        print(f"error: read-back length {len(back)} out of range", file=sys.stderr)
+    if problems:
+        for problem in problems:
+            print(f"error: {problem}", file=sys.stderr)
         return 1
-    if not back.strip():
-        print("error: read-back is whitespace-only", file=sys.stderr)
-        return 1
-
-    print(f"wrote {path} ({len(back)} characters)")
+    print(f"wrote {path} ({len(ENTRY_TEXT)} characters, gate OK)")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())
